@@ -1,6 +1,7 @@
 """Matplotlib figures for measured IQ, held-out predictions, and comparisons."""
 
 from math import ceil
+import re
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
@@ -31,6 +32,11 @@ METRIC_LABELS = {
 }
 
 
+def model_label(name):
+    """Use the readable name while retaining the benchmark's saved model ID."""
+    return re.sub(r"^M\d+\s+", "", name)
+
+
 def show_figure(figure, dataset_id, qubit, analysis, *, save=True, display=True, dpi=300):
     if save:
         path = artifact_path(dataset_id, qubit, analysis, "png", folder="figures")
@@ -53,7 +59,8 @@ def table(rows, columns):
     return "\n".join([
         "| " + " | ".join(columns) + " |",
         "| " + " | ".join("---" for _ in columns) + " |",
-        *["| " + " | ".join(value(row.get(column)) for column in columns) + " |" for row in rows],
+        *["| " + " | ".join(value(model_label(row[column]) if column == "model" and column in row
+                                else row.get(column)) for column in columns) + " |" for row in rows],
     ])
 
 
@@ -186,7 +193,7 @@ def benchmark_confusions(benchmark):
     matrices = []
     for name in benchmark.models:
         counts, fractions = benchmark.confusion(name)
-        matrices.append((name, counts[0], fractions))
+        matrices.append((model_label(name), counts[0], fractions))
     fig = _confusion_figure(matrices)
     fig.suptitle("Held-out matrices · counts from repeat 1, percentages averaged across repeats")
     return fig
@@ -205,7 +212,7 @@ def model_regions(data, models, *, probability=False):
         else:
             ax.contourf(i, q, values.reshape(i.shape), levels=[-0.5, 0.5, 1.5], cmap=BACKGROUND)
         _scatter(ax, data.X, data.y, s=3, alpha=0.25)
-        _iq_axes(ax, name)
+        _iq_axes(ax, model_label(name))
     fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncol=2)
     if probability:
         fig.colorbar(mesh, ax=list(axes), shrink=0.85, label="Model probability for label 1")
@@ -221,10 +228,11 @@ def metric_comparison(benchmark, metric, stats=None):
     names = [row["model"] for row in rows]
     values = np.array([row[metric] for row in rows]) * factor
     fig, ax = plt.subplots(figsize=(8.5, max(3, len(names) * 0.31)), layout="constrained")
-    ax.plot(values, names, "o", color="#2468A2")
+    labels = [model_label(name) for name in names]
+    ax.plot(values, labels, "o", color="#2468A2")
     if rows and stats and key + "_ci" in stats[names[0]]:
         ci = np.array([stats[name][key + "_ci"] for name in names]) * factor
-        ax.hlines(names, ci[:, 0], ci[:, 1], color="#2468A2")
+        ax.hlines(labels, ci[:, 0], ci[:, 1], color="#2468A2")
     ax.set(title=benchmark.metadata["qubit"], xlabel=METRIC_LABELS[metric])
     if metric in ("train_seconds", "predict_us_per_shot"):
         ax.set_xscale("log")
@@ -257,7 +265,7 @@ def ranking_curves(benchmark, kind):
                 else:
                     raise ValueError("Select roc, pr, or threshold.")
         if estimates:
-            ax.plot(grid, np.mean(estimates, axis=0), label=name, **_model_line(j))
+            ax.plot(grid, np.mean(estimates, axis=0), label=model_label(name), **_model_line(j))
     baseline = 0.5
     if kind == "roc":
         ax.plot(grid, grid, color="#888888", ls=":", lw=1)
@@ -292,7 +300,7 @@ def probability_diagnostics(benchmark, *, reliability):
                         weights=np.full(np.count_nonzero(target == label), 1 / p.shape[0]),
                         color=COLORS[label], label=PREP[label])
             ax.set(xlabel="Confidence of predicted label", ylabel="Shots / bin (repeat mean)")
-        ax.set_title(name)
+        ax.set_title(model_label(name))
     if not reliability:
         fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncol=2)
     return fig
@@ -306,7 +314,7 @@ def qubit_comparison(benchmarks, *, ylabel="Assignment fidelity (%)"):
         values = {row["model"]: row["fidelity"] for row in benchmark.summary()}
         ax.plot([100 * values[name] for name in names], y + (j - (len(benchmarks) - 1) / 2) * 0.18,
                 "o", label=label, color=COLORS[j % 2])
-    ax.set(yticks=y, yticklabels=names, xlabel=ylabel)
+    ax.set(yticks=y, yticklabels=[model_label(name) for name in names], xlabel=ylabel)
     ax.invert_yaxis()
     ax.legend()
     return fig
@@ -318,7 +326,7 @@ def improvements(stats, *, relative=False):
     field = "relative_error_reduction" if relative else "gain_pp"
     ci_field = "relative_error_reduction_ci" if relative else "simultaneous_gain_ci_pp"
     for row in rows:
-        name, scale = row["model"], 100 if relative else 1
+        name, scale = model_label(row["model"]), 100 if relative else 1
         ax.plot(scale * row[field], name, "o", color=COLORS[0])
         if row[ci_field] is not None:
             bounds = np.asarray(row[ci_field]) * scale
@@ -326,7 +334,7 @@ def improvements(stats, *, relative=False):
     ax.axvline(0, color="#30363C", ls="--", lw=1)
     ax.invert_yaxis()
     ax.set_xlabel("Relative assignment-error reduction (%)" if relative
-                  else "Assignment fidelity gain vs training-fold M0 (percentage points)")
+                  else "Assignment fidelity gain vs Qolab (percentage points)")
     return fig
 
 
@@ -336,7 +344,7 @@ def fold_distribution(benchmark):
     for index, (name, samples) in enumerate(zip(benchmark.models, values)):
         ax.boxplot(samples, positions=[index], vert=False, widths=0.5)
         ax.plot(samples, np.full(len(samples), index), "|", color=COLORS[0], alpha=0.6)
-    ax.set(yticks=np.arange(len(values)), yticklabels=benchmark.models,
+    ax.set(yticks=np.arange(len(values)), yticklabels=[model_label(name) for name in benchmark.models],
            xlabel="Held-out fold assignment fidelity (%) · descriptive spread")
     ax.invert_yaxis()
     return fig
@@ -351,7 +359,7 @@ def training_curve(rows, metric):
                    for size in sizes]
         values = [np.std(x, ddof=1) * 100 if metric == "variability"
                   else np.mean(x) * (100 if metric == "fidelity" else 1) for x in samples]
-        ax.plot(sizes, values, "o", label=model, **_model_line(i))
+        ax.plot(sizes, values, "o", label=model_label(model), **_model_line(i))
     labels = {"time": "Mean training time (s/fold)", "fidelity": "Assignment fidelity (%)",
               "variability": "Fold standard deviation (percentage points)"}
     ax.set(xlabel="Training shots per preparation", ylabel=labels[metric], xscale="log",
