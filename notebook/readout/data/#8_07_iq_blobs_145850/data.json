@@ -1,0 +1,45 @@
+{
+    "ds_raw": "./ds_raw.h5",
+    "ds_fit": "./ds_fit.h5",
+    "fit_results": {
+        "Q1": {
+            "iw_angle": 0.3423829801696274,
+            "ge_threshold": 0.001099697582381326,
+            "rus_threshold": 0.0010404236287578355,
+            "readout_fidelity": 88.4,
+            "confusion_matrix": [
+                [
+                    0.881,
+                    0.119
+                ],
+                [
+                    0.113,
+                    0.887
+                ]
+            ],
+            "success": true
+        },
+        "Q2": {
+            "iw_angle": 0.33690603049798673,
+            "ge_threshold": 0.0009090648567850449,
+            "rus_threshold": 0.0006917094826710372,
+            "readout_fidelity": 92.75,
+            "confusion_matrix": [
+                [
+                    0.935,
+                    0.065
+                ],
+                [
+                    0.08,
+                    0.92
+                ]
+            ],
+            "success": true
+        }
+    },
+    "figures": {
+        "iq_blobs": "./figures.iq_blobs.png",
+        "confusion_matrix": "./figures.confusion_matrix.png",
+        "histograms": "./figures.histograms.png"
+    }
+}

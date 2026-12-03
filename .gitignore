@@ -7,7 +7,5 @@ __pycache__/
 .ipynb_checkpoints/
 /results/*
 !/results/.gitkeep
-/figures/*
 !/figures/.gitkeep
-/notebook/readout/data/
 quam_state/
