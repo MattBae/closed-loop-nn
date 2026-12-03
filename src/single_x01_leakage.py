@@ -11,7 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from simulated_superconductor import DragPulse, SimulatedSuperconductor, TransmonParameters
+from transmon import DragPulse, SolverOptions, TransmonParameters, TransmonSimulator
+from transmon.metrics import final_p2, sample_counts
 
 
 def simulate(args: argparse.Namespace) -> dict[str, object]:
@@ -21,6 +22,8 @@ def simulate(args: argparse.Namespace) -> dict[str, object]:
         t1_ns=args.t1_ns,
         t2_ns=args.t2_ns,
         temperature_mk=args.temperature_mk,
+        relaxation=True,
+        dephasing=True,
     )
     pulse = DragPulse(
         duration_ns=args.duration_ns,
@@ -29,15 +32,17 @@ def simulate(args: argparse.Namespace) -> dict[str, object]:
         drag_ns=args.drag_ns,
         detuning_ghz=args.detuning_mhz / 1000,
     )
-    system = SimulatedSuperconductor(parameters)
-    initial = system.thermal_state() if args.thermal else system.ground_state()
-    final = system.apply(pulse, initial, dt_ns=args.dt_ns)
-    exact = system.populations(final)
-    counts = system.measure(final, args.shots, args.seed)
+    system = TransmonSimulator(parameters)
+    initial = "thermal" if args.thermal else np.diag([1.0, 0.0, 0.0])
+    result = system.run(pulse, initial, options=SolverOptions(method="rk4", dt_ns=args.dt_ns))
+    exact = result.populations[-1]
+    counts = sample_counts(exact, args.shots, args.seed)
     measured = counts / args.shots
     return {
-        "system": asdict(parameters),
-        "pulse": asdict(pulse),
+        "system": {key: value for key, value in asdict(parameters).items()
+                   if key not in ("dimension", "relaxation", "dephasing")},
+        "pulse": {key: value for key, value in asdict(pulse).items()
+                  if key not in ("shape", "amplitude_scale")},
         "integration_dt_ns": args.dt_ns,
         "initial_state": "thermal" if args.thermal else "ground",
         "shots": args.shots,
@@ -45,7 +50,7 @@ def simulate(args: argparse.Namespace) -> dict[str, object]:
         "exact_populations": {f"p{level}": float(value) for level, value in enumerate(exact)},
         "measurement_counts": {f"n{level}": int(value) for level, value in enumerate(counts)},
         "measured_populations": {f"p{level}": float(value) for level, value in enumerate(measured)},
-        "single_x01_leakage": float(exact[2]),
+        "single_x01_leakage": final_p2(result),
     }
 
 
@@ -74,7 +79,7 @@ def main() -> None:
     started_at = datetime.now()
     try:
         report = simulate(args)
-    except ValueError as error:
+    except (ValueError, FloatingPointError) as error:
         parser.error(str(error))
     encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
     output = args.output
